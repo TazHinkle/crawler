@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <title>Dungeon Crawler</title>
+</head>
+<body>
+<div id="app">
+    <div v-if="modal">
+        <h3>{{modal.name}}</h3>
+        <input v-for="button in modal.buttons" type="button" @click="button.clicky" :value="button.value"/>
+<!--        <input type="button" @click="modal = null" value="No"/>-->
+        <p>{{modal.response}}</p>
+    </div>
+    <div id="grid" v-else>
+        <div id="row" v-for="(line,lIndex) in grid" :key="lIndex"  style="height: 100px;">
+            <span v-for="(item, iIndex) in line" style="position: relative;" :key="iIndex">
+                <img :src="item.path || ''" :alt="item.path || ''" height="100px" width="100px"/>
+                <img
+                        v-if="lIndex === heroLoc[0] && iIndex === heroLoc[1]"
+                        src="./assets/hero.jpg"
+                        alt="you"
+                        style="position: absolute; right: 50px; bottom: 35px; z-index: 5"
+                />
+                <img
+                    v-if="item.hasMonster"
+                    :src="item.monster.image"
+                    alt="monster"
+                    style="position: absolute; right: 50px; bottom: 35px; z-index: 5"
+                />
+            </span>
+        </div>
+    </div>
+    <div>
+        <p>Health {{heroCurrentHealth + '/' + heroMaxHealth}}</p>
+        <p>Gold {{hero.heroGold}}</p>
+        <p>{{message}}</p>
+    </div>
+</div>
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="https://unpkg.com/@vueuse/shared@13.3.0/index.iife.js"></script>
+<script src="https://unpkg.com/@vueuse/core@13.3.0/index.iife.js"></script>
+<script>
+    const { createApp, ref, computed } = Vue;
+    const { onKeyStroke } = VueUse;
+
+    createApp({
+        setup() {
+            const message = ref('')
+            const equipValueChart = {
+                fists: {
+                    power: 0,
+                    value: 0,
+                    type: 'weapon'
+                },
+                dagger: {
+                    power: 2,
+                    value: 5,
+                    type: 'weapon'
+                },
+                ax: {
+                    power: 5,
+                    value: 15,
+                    type: 'weapon'
+                },
+                sword: {
+                    power: 10,
+                    value: 30,
+                    type: 'weapon'
+                }
+            }
+            const hero = {
+                heroLoc: ref([2,1]),
+                heroLevel: ref(1),
+                heroGold: ref(10),
+                heroWeapon: ref('fists'),
+                attack: ref(equipValueChart['fists'].power + 1),
+                experience: ref(0)
+            }
+            // const heroAttack = computed(() => {
+            //     return hero.heroLevel.value + hero.attack.value
+            // })
+            const heroMaxHealth = ref(20 * hero.heroLevel.value);
+            const heroCurrentHealth = ref(20 * hero.heroLevel.value);
+            const currentMap = ref('town')
+            const emptyTile = {
+                path: './assets/boundary.jpg'
+            }
+            const innTile = {
+                path: './assets/inn.png',
+                methods: function () {openModal('inn')}
+            }
+            const pathDownTile = {
+                path: './assets/path-down.png',
+                accessible: true
+            }
+            const grassTile = {
+                path: './assets/grass.jpg',
+                accessible: true
+            }
+            const floorTile = {
+                path: './assets/dungeon.jpg',
+            }
+            const enterTile = {
+                path: './assets/enter.jpg',
+                methods: function () {
+                    changeMap('dungeonLevel1', gridMap['dungeonLevel1'].grid, gridMap['dungeonLevel1'].location)
+                }
+                // the program knows which level it is on right now, it can look at that instead of having the name passed in but also, I probably
+                // want a different image for the level down than the dungeon entrance
+            }
+            const downTile = {
+                path: './assets/stairs.jpg',
+                methods: function () {
+                    const levelIndex = Object.keys(gridMap).indexOf(currentMap.value) + 1;
+                    const name = Object.keys(gridMap)[levelIndex];
+                    const map = gridMap[name];
+                    changeMap(name, map.grid, map.location)
+                }
+                // incomplete, looking into changing the maps into a single object with map array properties
+            }
+            const upTile = {
+                path: './assets/stairs.jpg',
+                methods: function () {
+                    const levelIndex = Object.keys(gridMap).indexOf(currentMap.value) - 1
+                    const name = Object.keys(gridMap)[levelIndex];
+                    const map = gridMap[name];
+                    changeMap(name, map.grid, [2,5])
+                }
+            }
+            const equipTile = {
+                path: './assets/dungeon.jpg',
+                methods: function () {openModal('equipment')}
+            }
+            const exitTile = {
+                path: './assets/enter.jpg',
+                methods: function () {changeMap('town', gridMap['town'].grid, [3,2])}
+            }
+            const monstersByLevel = {
+                1: [
+                    {
+                        name: 'gobbo',
+                        hitPoints: 5,
+                        attack: 1,
+                        gold: 1,
+                        experience: 1,
+                        image: './assets/gobbo.jpg',
+                    },
+                    {
+                        name: 'lizard',
+                        hitPoints: 7,
+                        attack: 1,
+                        gold: 2,
+                        experience: 2,
+                        image: './assets/lizard.jpg',
+                    },
+                ],
+                2: [
+                    {
+                        name: 'lizard',
+                        hitPoints: 7,
+                        attack: 1,
+                        gold: 2,
+                        experience: 2,
+                        image: './assets/lizard.jpg',
+                    },
+                    {
+                        name: 'orc',
+                        hitPoints: 15,
+                        attack: 3,
+                        gold: 5,
+                        experience: 5,
+                        image: './assets/orc.jpg'
+                    },
+                ]
+            }
+
+            const changeMap = function (name, map, location) {
+                grid.value = [ ...map ]
+                heroLoc.value = [ ...location ]
+                currentMap.value = name;
+                if(name.includes('dungeon')) {
+                    populateDungeon(location, name[name.length-1])
+                }
+            }
+            const populateDungeon = function (startingLoc, level) {
+                for(let i = 0; i < grid.value.length; i++) {
+                    for(let j = 0; j < grid.value[i].length; j++) {
+                        if(startingLoc[0] !== i && startingLoc[1] !== j && grid.value[i][j].path === './assets/dungeon.jpg') {
+                            grid.value[i][j].hasMonster = (Math.floor(Math.random() * 10) % 2 === 0);
+                            grid.value[i][j].accessible = !grid.value[i][j].hasMonster;
+                            grid.value[i][j].monster = grid.value[i][j].hasMonster ?
+                                {...monstersByLevel[level][Math.floor(Math.random() * 10) % monstersByLevel[level].length]} :
+                                null
+                            grid.value[i][j].methods = (grid.value[i][j].hasMonster
+                                ?  function () {combat(grid.value[i][j].monster, [i,j])}
+                                : null)
+                        }
+                    }
+                }
+            }
+            const levelCheck = function() {
+                if(hero.heroLevel.value * (hero.heroLevel.value * 10) <= hero.experience.value) {
+                    hero.heroLevel.value++;
+                    heroMaxHealth.value += 10;
+                    hero.attack.value += 1;
+                }
+            }
+            const combat = function(monster, location) {
+                monster.hitPoints -= hero.attack.value;
+                message.value = ` The ${monster.name} has taken ` + hero.attack.value + ' worth of damage';
+                if(monster.hitPoints <=0) {
+                    message.value += ' The monster has died'
+                    hero.heroGold.value += monster.gold;
+                    hero.experience.value += monster.experience;
+                    levelCheck();
+                    grid.value[location[0]][location[1]].monster = null;
+                    grid.value[location[0]][location[1]].hasMonster = false;
+                    grid.value[location[0]][location[1]].accessible = true;
+                    grid.value[location[0]][location[1]].methods = null;
+                } else {
+                    heroCurrentHealth.value -= monster.attack
+                    message.value += `\nYou have taken ${monster.attack} point of damage`;
+                    if(heroCurrentHealth.value <= 0) {
+                        changeMap('town', gridMap['town'].grid, [2,2]);
+                        hero.heroGold.value = Math.floor(hero.heroGold.value / 2)
+                        heroCurrentHealth.value = Math.floor(heroMaxHealth.value / 2);
+                        console.log('hero', hero)
+                    }
+                }
+            }
+            const gridMap = {
+                town: {
+                    grid: [
+                        [emptyTile,emptyTile,emptyTile, emptyTile,emptyTile],
+                        [emptyTile,grassTile, innTile, equipTile, emptyTile],
+                        [emptyTile,grassTile, pathDownTile, grassTile, emptyTile],
+                        [emptyTile,grassTile, pathDownTile, grassTile, emptyTile],
+                        [emptyTile,emptyTile,enterTile,emptyTile, emptyTile],
+                    ],
+                    location: [3,2]
+                },
+                dungeonLevel1: {
+                    grid: [
+                        [emptyTile,exitTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile],
+                        [emptyTile, {...floorTile, accessible: true},{...floorTile, accessible: true}, {...floorTile, accessible: true},emptyTile, downTile,emptyTile],
+                        [emptyTile, {...floorTile, accessible: true},{...floorTile, accessible: true}, {...floorTile, accessible: true},emptyTile, {...floorTile, accessible: true},emptyTile],
+                        [emptyTile,{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},emptyTile],
+                        [emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile],
+                    ],
+                    location: [1,1]
+                },
+                dungeonLevel2: {
+                    grid: [
+                        [emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile],
+                        [emptyTile, {...floorTile, accessible: true},{...floorTile, accessible: true}, {...floorTile, accessible: true},emptyTile, upTile,emptyTile],
+                        [emptyTile, {...floorTile, accessible: true},{...floorTile, accessible: true}, {...floorTile, accessible: true},emptyTile, {...floorTile, accessible: true},emptyTile],
+                        [emptyTile,{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},{...floorTile, accessible: true},emptyTile],
+                        [emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile,emptyTile],
+                    ],
+                    location: [2,5]
+                },
+            }
+
+
+            const grid = ref([
+                ...gridMap['town'].grid
+            ]);
+            const closeModal = function () {
+                modal.value = null;
+            }
+            const equipWeapon = function (name) {
+                hero.heroGold.value = hero.heroGold.value - equipValueChart[name].value + equipValueChart[hero.heroWeapon.value].value
+                hero.heroWeapon.value = name
+                hero.attack.value = equipValueChart[name].power + hero.heroLevel.value;
+            }
+            const modals = {
+                inn: {
+                    name: 'Inn',
+                    text: 'Would you like to stay at the inn for 10gp?',
+                    buttons: [
+                        {
+                            value: 'Yes',
+                            clicky: function () {
+                                if (hero.heroGold.value >= 10) {
+                                    hero.heroGold.value -= 10;
+                                    heroCurrentHealth.value = heroMaxHealth.value;
+                                    modal.value = null;
+                                } else {
+                                    console.log('does not have enough money')
+                                    modal.value.response = 'you do not have enough gold'
+                                }
+                            }
+                        },
+                        {
+                            value: 'No',
+                            clicky: closeModal,
+                        },
+                    ]
+                },
+                equipment: {
+                    // Maybe just have buy and then you auto sell the old equipment
+                    'name': 'Equipment',
+                    text: 'What would you like to buy?',
+                    // buttons will be pictures of the equipment for sale
+                    buttons: [
+                        {
+                            value: 'dagger',
+                            clicky: () => {
+                                if(hero.heroGold.value < equipValueChart['dagger'].value) {
+                                    modal.value.response = 'you do not have enough gold'
+                                } else {
+                                    equipWeapon('dagger');
+                                    closeModal();
+                                    message.value = 'Your attack power is now ' + hero.attack.value;
+                                }
+                            },
+                        },
+                        {
+                            value: 'sword',
+                            clicky: () => {
+                                if(hero.heroGold.value < equipValueChart['sword'].value) {
+                                    modal.value.response = 'you do not have enough gold'
+                                } else {
+                                    equipWeapon('sword');
+                                    closeModal();
+                                    message.value = 'Your attack power is now ' + hero.attack.value;
+                                }
+                            },
+                        },
+                        {
+                            value: 'Cancel',
+                            clicky: closeModal,
+                        },
+                    ]
+                }
+            }
+            const modal = ref(null);
+            const heroLoc = ref([2,2]);
+
+            onKeyStroke(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], (e) => {
+                e.preventDefault();
+                message.value = '';
+                let destination = heroLoc.value;
+                let position = heroLoc.value;
+                if(e.key === 'ArrowLeft') {
+                    destination = [heroLoc.value[0], heroLoc.value[1] - 1];
+                    position = {...grid.value[destination[0]][destination[1]]}
+                }
+                if(e.key === 'ArrowRight') {
+                    destination = [heroLoc.value[0], heroLoc.value[1] + 1];
+                    position = {...grid.value[destination[0]][destination[1]]}
+                }
+                if (e.key === 'ArrowDown') {
+                    destination = [heroLoc.value[0] + 1, heroLoc.value[1]];
+                    position = {...grid.value[destination[0]][destination[1]]}
+                    // if(position.methods){
+                    //     console.log('we would do some methods if they existed!')
+                    // } else if (position.path) {
+                    //     heroLoc.value = destination
+                    // }
+                } else if (e.key === 'ArrowUp') {
+                    destination = [heroLoc.value[0] - 1, heroLoc.value[1]];
+                    position = {...grid.value[destination[0]][destination[1]]}
+                }
+                if(position.methods){
+                    position.methods();
+                } else if (position.accessible) {
+                    heroLoc.value = destination;
+                }
+            })
+            const openModal = function (name) {
+                modal.value = {
+                    ...modals[name]
+                }
+            }
+            return {
+                grid,
+                heroLoc,
+                hero,
+                heroCurrentHealth,
+                heroMaxHealth,
+                modal,
+                message,
+            }
+        }
+    }).mount('#app')
+</script>
+</body>
+</html>
